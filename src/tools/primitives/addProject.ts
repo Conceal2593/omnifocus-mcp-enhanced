@@ -62,13 +62,17 @@ ${datePreamble}
           -- Create project at the root level
           set newProject to make new project with properties {name:"${name}"}
         else
-          -- Use specified folder
+          -- Use specified folder (create if missing)
+          set theFolder to missing value
           try
             set theFolder to first flattened folder where name = "${folderName}"
-            set newProject to make new project with properties {name:"${name}"} at end of projects of theFolder
-          on error
-            return "{\\\"success\\\":false,\\\"error\\\":\\\"Folder not found: ${folderName}\\\"}"
           end try
+
+          if theFolder is missing value then
+            set theFolder to make new folder with properties {name:"${folderName}"}
+          end if
+
+          set newProject to make new project with properties {name:"${name}"} at end of projects of theFolder
         end if
         
         -- Set project properties

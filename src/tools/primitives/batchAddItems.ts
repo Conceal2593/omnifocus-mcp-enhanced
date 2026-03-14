@@ -33,16 +33,55 @@ type BatchResult = {
   error?: string;
 };
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  if (typeof error === 'string' && error.trim().length > 0) {
+    return error;
+  }
+
+  if (error !== null && typeof error === 'object') {
+    try {
+      const serialized = JSON.stringify(error);
+      if (serialized && serialized !== '{}') {
+        return serialized;
+      }
+    } catch {
+      // Ignore JSON serialization failures and use fallback below.
+    }
+  }
+
+  return fallback;
+}
+
 /**
  * Add multiple items (tasks or projects) to OmniFocus
  */
 export async function batchAddItems(items: BatchAddItemsParams[]): Promise<BatchResult> {
   try {
+    if (!Array.isArray(items)) {
+      return {
+        success: false,
+        results: [],
+        error: 'Batch input must be an array of items.'
+      };
+    }
+
+    if (items.length === 0) {
+      return {
+        success: false,
+        results: [],
+        error: 'Batch operation received 0 items. Provide at least one task or project to add.'
+      };
+    }
+
     // Results array to track individual operation outcomes
     const results: ItemResult[] = [];
     
     // Process each item in sequence
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
       try {
         if (item.type === 'task') {
           // Extract task-specific params
@@ -93,31 +132,44 @@ export async function batchAddItems(items: BatchAddItemsParams[]): Promise<Batch
           // Invalid type
           results.push({
             success: false,
-            error: `Invalid item type: ${(item as any).type}`
+            error: `Invalid item type for item ${index + 1}: ${(item as any).type}`
           });
         }
-      } catch (itemError: any) {
+      } catch (itemError: unknown) {
         // Handle individual item errors
+        const itemLabel = item?.name ? `"${item.name}"` : `at index ${index}`;
         results.push({
           success: false,
-          error: itemError.message || "Unknown error processing item"
+          error: `Failed to add item ${itemLabel}: ${getErrorMessage(itemError, 'Unknown error processing item')}`
         });
       }
     }
     
+    const successCount = results.filter(result => result.success).length;
+    const failureCount = results.length - successCount;
+
     // Determine overall success (true if at least one item was added successfully)
-    const overallSuccess = results.some(result => result.success);
-    
+    const overallSuccess = successCount > 0;
+
+    if (!overallSuccess) {
+      const firstFailure = results.find(result => !result.success)?.error ?? 'No detailed error was returned for failed items.';
+      return {
+        success: false,
+        results,
+        error: `All ${failureCount} batch operations failed. First failure: ${firstFailure}`
+      };
+    }
+
     return {
       success: overallSuccess,
-      results: results
+      results
     };
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error in batchAddItems:", error);
     return {
       success: false,
       results: [],
-      error: error.message || "Unknown error in batchAddItems"
+      error: getErrorMessage(error, 'Unknown error in batchAddItems')
     };
   }
 } 

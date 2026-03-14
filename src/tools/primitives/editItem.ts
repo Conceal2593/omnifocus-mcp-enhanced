@@ -467,34 +467,36 @@ ${datePreamble}
 
     // Update project status
     if (params.newProjectStatus !== undefined) {
-      const statusValue = params.newProjectStatus === 'active' ? 'active status' :
-        params.newProjectStatus === 'completed' ? 'done status' :
-          params.newProjectStatus === 'dropped' ? 'dropped status' :
+      if (params.newProjectStatus === 'dropped') {
+        script += `
+          -- Mark project as dropped using OmniJS (AppleScript 'set status' cannot drop projects directly)
+          set projectId to itemId
+          tell application "OmniFocus"
+            evaluate javascript "var p = flattenedProjects.find(function(project){ return project.id.primaryKey === '" & projectId & "'; }); if(p){ p.status = Project.Status.Dropped; 'ok'; } else { 'not found'; }"
+          end tell
+          set end of changedProperties to "status (dropped)"
+`;
+      } else {
+        const statusValue = params.newProjectStatus === 'active' ? 'active status' :
+          params.newProjectStatus === 'completed' ? 'done status' :
             'on hold status';
-      script += `
+        script += `
           -- Update project status
           set status of foundItem to ${statusValue}
           set end of changedProperties to "status"
 `;
+      }
     }
 
     // Move to a new folder
     if (params.newFolderName !== undefined) {
       const folderName = params.newFolderName.replace(/['"\\]/g, '\\$&');
       script += `
-          -- Move to new folder
-          set destFolder to missing value
-          try
-            set destFolder to first flattened folder where name = "${folderName}"
-          end try
-
-          if destFolder is missing value then
-            -- Create the folder if it doesn't exist
-            set destFolder to make new folder with properties {name:"${folderName}"}
-          end if
-
-          -- Move project to the folder
-          move foundItem to destFolder
+          -- Move project to folder using OmniJS
+          set projectId to itemId
+          tell application "OmniFocus"
+            evaluate javascript "var proj = flattenedProjects.find(function(p){ return p.id.primaryKey === '" & projectId & "'; }); var folder = flattenedFolders.find(function(f){ return f.name === '${folderName}'; }); if(!folder){ folder = new Folder('${folderName}'); } if(proj){ moveSections([proj], folder); 'ok'; } else { 'not found'; }"
+          end tell
           set end of changedProperties to "folder"
 `;
     }
